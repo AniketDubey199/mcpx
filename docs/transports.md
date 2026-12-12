@@ -30,6 +30,8 @@ The client gets a JSON-RPC error with its request id: `502` for a `2xx` reply. A
 
 Request bodies must be exactly one strictly parsed JSON-RPC message. These are rejected with `400`: batches, a byte order mark, trailing data, invalid UTF-8, duplicate keys, case-variant `jsonrpc`/`id`/`method`/`params` keys, and ids such as `1e999` or longer than 64 characters. A null request id is also rejected with `400` when a policy or inspection is on.
 
+A batch, a byte order mark and trailing data are also rejected with `400` when neither is on.
+
 `tools/call` params with duplicate or case-variant `name` or `arguments` keys, or a duplicate key at any depth inside params, are rejected with `400` always, with or without inspection or a policy.
 
 ### Request headers
@@ -123,6 +125,16 @@ The default is 4 MiB. MCP tool calls carry small JSON arguments. Raise the limit
 
 The OpenAPI transport keeps its own `max_response_bytes` (per server, under `openapi:`).
 
+## Request paths and methods
+
+A client reaches a backend through `/mcp/<server>`. Only the configured `url` and the paths below it are reachable: `/mcp/<server>/messages/` is forwarded to `<url>/messages/`, so SSE and other multi-endpoint backends keep working.
+
+- Only `GET`, `POST` and `DELETE` are forwarded. Any other method (`CONNECT`, `TRACE`, `PUT`, `PATCH`, `HEAD`) gets `405` with `Allow: GET, POST, DELETE`. `OPTIONS` never gets that far: the CORS handling answers every `OPTIONS` request on `/mcp/` with `204`, with or without an `Origin` header, and it is not forwarded.
+- A path with a `.` or `..` segment (also written `%2e`, or with a `;` parameter after it), an empty segment (`//`), a slash or backslash inside a segment (also written `%2f` or `%5c` in any case, or double-encoded), a control character or an invalid UTF-8 sequence gets `400`. The gateway refuses such a path instead of rewriting it. Each segment is decoded again and again (a `%` that is not followed by two hex digits is left as it is) and checked after every round, so `%252e%252e` and `a%252fb` are refused, as is a segment that would need a fifth round of decoding to settle (four rounds are checked). A literal percent sign (`100%25`) and encoded text that is harmless once decoded (`%2541`, which is a literal `%41`) are forwarded as sent.
+- The request to the backend carries the host name of the server's `url` in its `Host` header, never the `Host` the client used to reach the gateway. A backend behind name-based virtual hosting sees its own name.
+- Both refusals write an audit entry with `allowed: false`, the reason, the requested `path` and the `http_method`, and nothing is sent to the backend.
+- The audit entry of a request that went to a sub-path carries `path` (the sub-path, without the query, cut at 512 bytes). A request that is not a JSON-RPC message (an empty body, a body without a `method`, a `GET` or `DELETE`) carries `http_method`.
+
 ## Stdio Transport (Local MCP Servers)
 
 Most real-world MCP servers are local processes spoken to over stdin/stdout (`npx ...`, `uvx ...`). With `transport: stdio` the gateway spawns the server itself and bridges HTTP JSON-RPC onto it - so auth, policies, rate limiting, audit logging, tool integrity pinning, and list filtering all apply to local servers exactly as they do to HTTP backends.
@@ -186,7 +198,8 @@ How operations map to tools:
 
 The integration is hardened in a few ways:
 
-- Path parameters are escaped into a single segment (`../` can't reach another endpoint).
+- Path parameters are escaped into a single segment, and a value with a dot part is refused as an argument error, so `../` can't reach another endpoint. A part is what is left after splitting on `/` and `\`, as written or once percent-decoded; it counts as a dot part when it is `.`, `..`, or made only of dots and spaces (`...`, `.. `), also with a `;parameter` tail (`..;x`). A value with a control character (a NUL, say), or with a character that normalises to a dot or slash (a fullwidth `．．`), is refused too, and so is a path that is a dot segment only once the values are joined through the template (`/d/{a}.{b}` with `a=x/`, `b=/`). A value such as `a/b` or `v1.2` is sent (as `a%2Fb`, `v1.2`).
+- A header argument with a control character other than tab (or DEL) is refused as an argument error; so is anything the gateway cannot send. Such a call is a tool error that never contacted the API: it counts neither as a success nor as a failure for the circuit breaker, and a half-open circuit keeps waiting for a real probe.
 - Injected headers always override tool arguments.
 - Redirects to another host are not followed, so credentials can't leak.
 - Unknown arguments are rejected instead of silently dropped.
