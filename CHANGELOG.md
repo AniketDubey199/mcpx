@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format is based on
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Build the Docker image from source with Go 1.27.5 or later, picking up security fixes in `net/http`, `mime/multipart` and `encoding/json`.
 
 ## [0.5.0] - 2026-12-22
 
