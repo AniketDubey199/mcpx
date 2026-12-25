@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- Build the Docker image from source with Go 1.27.5, picking up security fixes in `net/http`, `mime/multipart` and `encoding/json`. Only images you build yourself from the Dockerfile in 0.5.0 and earlier are affected; the release binaries and the GHCR image were already built with 1.27.5 (#291).
+
 ## [0.5.0] - 2026-12-22
 
 This release adds `mcpx suggest`, hidden-text checks for Unicode variation selectors in `mcpx scan`, an MCPX015 finding for plain-HTTP OpenAPI spec URLs, Prometheus alert rules, and a batch of fixes to OpenAPI loading, metrics, OAuth discovery and reloads. Read "Upgrading from 0.4.x" before you update a gateway that exports traces.
@@ -424,7 +428,6 @@ Before you update, you can find most of these problems by loading your config wi
 - `auth.enabled: true` now needs an `auth.type`. Before, a config that turned auth on but left `type` out (or set it to `""`) started, logged `auth=true`, and did not check credentials on any request. Such a config is now rejected at startup and on reload with `auth.type is required when auth.enabled is true ("bearer", "api_key", "oauth" or "none")`; a rejected reload keeps the previous config running. **If your config has `auth.enabled: true` and no `type`, add one** (`bearer`, `api_key` or `oauth`), or set `type: none` if you really want no authentication. Configs with no `auth` block, and configs that already set a `type`, are not affected. As a second safeguard, the auth middleware now answers `401` for any type it does not know, and for `oauth` without an `oauth` section, instead of passing the request on or crashing the request. (#189)
 - mcpx now logs a warning at startup and on reload when the `auth` block has settings that are not used because auth is off (`enabled` is not `true`, or `type` is `none`): a `token`, `clients`, `header` or `oauth` section, or a `type` other than `none` on a block that is not enabled. The block is ignored in that case, as before, and the config still loads. The warning names the keys, never their values. A block with only `type: none` gets no warning. (#189)
 - `auth.type: none` is now reported as auth off: the `auth=` field in the startup and reload log lines is `false`, and the DNS-rebinding warning (auth off and no Host check) is no longer skipped for it. (#189)
-- Build the Docker image from source with Go 1.27.5, picking up security fixes in `net/http`, `mime/multipart` and `encoding/json`. Only images you build yourself from the Dockerfile in 0.5.0 and earlier are affected; the release binaries and the GHCR image were already built with 1.27.5 (#291).
 - With `inspection.tool_integrity: enforce`, a tool that a server left out of
   its next `tools/list` kept its old pin, so a `tools/call` to it was still
   checked against the old definition and forwarded. Now a tool missing from
